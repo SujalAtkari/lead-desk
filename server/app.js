@@ -118,8 +118,6 @@ export function createApp({
   });
 
   // Fetch leads, owner names and note counts in one database query.
-
-  // Fetch leads, owner names and note counts in one database query.
   app.get("/api/leads", requireUser, (req, res) => {
     const scope = leadScope(req.user);
 
@@ -144,10 +142,17 @@ export function createApp({
     res.json(leads);
   });
 
+  // Get a lead only if it is within the signed-in user's access scope.
   app.get("/api/leads/:id", requireUser, (req, res) => {
+    const scope = leadScope(req.user);
+
     const lead = db
-      .prepare("SELECT * FROM leads WHERE id = ?")
-      .get(Number(req.params.id));
+      .prepare(
+        `SELECT *
+         FROM leads
+         WHERE id = ? AND (${scope.where})`,
+      )
+      .get(Number(req.params.id), ...scope.params);
 
     if (!lead) {
       return res.status(404).json({ error: "Lead not found" });
@@ -155,9 +160,15 @@ export function createApp({
 
     const notes = db
       .prepare(
-        `SELECT notes.id, notes.content AS text, notes.created_at, users.name AS author
-         FROM notes JOIN users ON users.id = notes.author_id
-         WHERE notes.lead_id = ? ORDER BY notes.created_at`,
+        `SELECT
+          notes.id,
+          notes.content AS text,
+          notes.created_at,
+          users.name AS author
+         FROM notes
+         JOIN users ON users.id = notes.author_id
+         WHERE notes.lead_id = ?
+         ORDER BY notes.created_at`,
       )
       .all(lead.id);
 
@@ -167,6 +178,7 @@ export function createApp({
     });
   });
 
+  // Add a note only if the lead is within the user's access scope.
   app.post("/api/leads/:id/notes", requireUser, (req, res) => {
     const text = req.body?.text?.trim();
 
@@ -174,9 +186,15 @@ export function createApp({
       return res.status(400).json({ error: "Note text is required" });
     }
 
+    const scope = leadScope(req.user);
+
     const lead = db
-      .prepare("SELECT id FROM leads WHERE id = ?")
-      .get(Number(req.params.id));
+      .prepare(
+        `SELECT id
+         FROM leads
+         WHERE id = ? AND (${scope.where})`,
+      )
+      .get(Number(req.params.id), ...scope.params);
 
     if (!lead) {
       return res.status(404).json({ error: "Lead not found" });

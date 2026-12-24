@@ -132,7 +132,6 @@ test("leads list uses a fixed number of database queries for many leads", async 
       team: "sales",
     });
 
-    // Insert 50 leads with owners.
     const insertLead = t.db.prepare(
       `INSERT INTO leads
         (name, email, message, team, owner_id)
@@ -149,7 +148,6 @@ test("leads list uses a fixed number of database queries for many leads", async 
       );
     }
 
-    // Ignore database queries used for test setup.
     t.resetQueryCount();
 
     const res = await t.request("/api/leads", {
@@ -159,16 +157,109 @@ test("leads list uses a fixed number of database queries for many leads", async 
     assert.equal(res.status, 200);
     assert.equal(res.body.length, 50);
 
-    // One query loads the user and one query loads all leads.
     assert.equal(
       t.getQueryCount(),
       2,
       "Expected only one authentication query and one leads query",
     );
 
-    // Confirm response still includes owner and notes count.
     assert.equal(res.body[0].owner_name, "User 1");
     assert.equal(typeof res.body[0].notes_count, "number");
+  } finally {
+    await t.close();
+  }
+});
+
+// Regression test for cross-team access to leads and notes.
+test("manager cannot access leads belonging to another team", async () => {
+  const t = await startTestServer();
+
+  try {
+    addUser(t.db, {
+      id: 1,
+      role: "manager",
+      team: "sales",
+    });
+
+    addUser(t.db, {
+      id: 2,
+      role: "manager",
+      team: "accounts",
+    });
+
+    addUser(t.db, {
+      id: 3,
+      role: "admin",
+      team: "sales",
+    });
+
+    const insertLead = t.db.prepare(
+      `INSERT INTO leads (name, email, message, team)
+       VALUES (?, ?, ?, ?)`,
+    );
+
+    const salesLead = Number(
+      insertLead.run("Sales Lead", "sales@test.com", "Sales enquiry", "sales")
+        .lastInsertRowid,
+    );
+
+    const accountsLead = Number(
+      insertLead.run(
+        "Accounts Lead",
+        "accounts@test.com",
+        "Accounts enquiry",
+        "accounts",
+      ).lastInsertRowid,
+    );
+
+    // Sales manager should only see Sales leads.
+    const list = await t.request("/api/leads", {
+      userId: 1,
+    });
+
+    assert.equal(list.status, 200);
+    assert.equal(list.body.length, 1);
+    assert.equal(list.body[0].team, "sales");
+
+    // Sales manager can access their own team's lead.
+    const salesDetail = await t.request(`/api/leads/${salesLead}`, {
+      userId: 1,
+    });
+
+    assert.equal(salesDetail.status, 200);
+
+    // Sales manager cannot view an Accounts lead.
+    const accountsDetail = await t.request(`/api/leads/${accountsLead}`, {
+      userId: 1,
+    });
+
+    assert.equal(accountsDetail.status, 404);
+
+    // Sales manager cannot add a note to an Accounts lead.
+    const noteResponse = await t.request(`/api/leads/${accountsLead}/notes`, {
+      method: "POST",
+      userId: 1,
+      body: {
+        text: "Unauthorized note",
+      },
+    });
+
+    assert.equal(noteResponse.status, 404);
+
+    // Confirm no unauthorized note was inserted.
+    const noteCount = t.db
+      .prepare("SELECT COUNT(*) AS count FROM notes WHERE lead_id = ?")
+      .get(accountsLead);
+
+    assert.equal(noteCount.count, 0);
+
+    // Admin can see leads from both teams.
+    const adminList = await t.request("/api/leads", {
+      userId: 3,
+    });
+
+    assert.equal(adminList.status, 200);
+    assert.equal(adminList.body.length, 2);
   } finally {
     await t.close();
   }
