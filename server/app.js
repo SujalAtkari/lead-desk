@@ -63,7 +63,14 @@ export function createApp({
       const { name, email, phone, message, team, submission_id } =
         req.body ?? {};
 
-      if (!name?.trim() || !email?.includes("@") || !message?.trim()) {
+      if (
+        typeof name !== "string" ||
+        !name.trim() ||
+        typeof email !== "string" ||
+        !email.includes("@") ||
+        typeof message !== "string" ||
+        !message.trim()
+      ) {
         return res.status(400).json({
           error: "Name, a valid email and a message are required",
         });
@@ -71,15 +78,19 @@ export function createApp({
 
       const leadTeam = TEAMS.includes(team) ? team : "sales";
 
-      await mailer.send({
-        to: email,
-        subject: "Thanks for your enquiry",
-        body: `Hi ${name.trim()}, thanks for getting in touch. Our ${leadTeam} team will reply shortly.`,
-      });
+      const submissionId =
+        typeof submission_id === "string" && submission_id.trim()
+          ? submission_id.trim()
+          : null;
 
+      // Insert first so the unique index prevents duplicate submissions.
       const result = db
         .prepare(
-          "INSERT INTO leads (name, email, phone, message, team, submission_id) VALUES (?, ?, ?, ?, ?, ?)",
+          `INSERT INTO leads
+            (name, email, phone, message, team, submission_id)
+           VALUES (?, ?, ?, ?, ?, ?)
+           ON CONFLICT(submission_id) WHERE submission_id IS NOT NULL
+           DO NOTHING`,
         )
         .run(
           name.trim(),
@@ -87,16 +98,44 @@ export function createApp({
           phone ?? null,
           message.trim(),
           leadTeam,
-          submission_id ?? null,
+          submissionId,
         );
 
-      res.status(201).json({
-        id: Number(result.lastInsertRowid),
+      // Duplicate submission: return the existing lead without another email.
+      if (result.changes === 0) {
+        const existingLead = db
+          .prepare("SELECT id FROM leads WHERE submission_id = ?")
+          .get(submissionId);
+
+        if (!existingLead) {
+          return res.status(500).json({
+            error: "Unable to find existing submission",
+          });
+        }
+
+        return res.status(200).json({
+          id: existingLead.id,
+          duplicate: true,
+        });
+      }
+
+      const leadId = Number(result.lastInsertRowid);
+
+      // Send thank-you email only for a newly created lead.
+      await mailer.send({
+        to: email.trim(),
+        subject: "Thanks for your enquiry",
+        body: `Hi ${name.trim()}, thanks for getting in touch. Our ${leadTeam} team will reply shortly.`,
+      });
+
+      return res.status(201).json({
+        id: leadId,
+        duplicate: false,
       });
     } catch (error) {
       console.error("Create lead error:", error);
 
-      res.status(500).json({
+      return res.status(500).json({
         error: "Unable to create lead",
       });
     }

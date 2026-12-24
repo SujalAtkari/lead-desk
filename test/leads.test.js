@@ -264,3 +264,54 @@ test("manager cannot access leads belonging to another team", async () => {
     await t.close();
   }
 });
+
+// Regression test for duplicate form submissions.
+test("duplicate submissions create only one lead and send only one thank-you email", async () => {
+  const t = await startTestServer();
+
+  try {
+    const submissionId = "test-submission-123";
+
+    const body = {
+      name: "Duplicate Test",
+      email: "duplicate@test.com",
+      message: "Need information",
+      team: "sales",
+      submission_id: submissionId,
+    };
+
+    // Simulate two simultaneous requests from a slow connection.
+    const [first, second] = await Promise.all([
+      t.request("/api/leads", {
+        method: "POST",
+        body,
+      }),
+      t.request("/api/leads", {
+        method: "POST",
+        body,
+      }),
+    ]);
+
+    // One request creates the lead; the other gets the existing lead.
+    assert.deepEqual([first.status, second.status].sort(), [200, 201]);
+
+    // Both responses must refer to the same lead.
+    assert.equal(first.body.id, second.body.id);
+
+    // Exactly one lead should exist.
+    const leadCount = t.db
+      .prepare("SELECT COUNT(*) AS count FROM leads WHERE submission_id = ?")
+      .get(submissionId);
+
+    assert.equal(leadCount.count, 1);
+
+    // Exactly one thank-you email should exist.
+    const emailCount = t.db
+      .prepare("SELECT COUNT(*) AS count FROM outbox WHERE to_addr = ?")
+      .get("duplicate@test.com");
+
+    assert.equal(emailCount.count, 1);
+  } finally {
+    await t.close();
+  }
+});
