@@ -2,12 +2,35 @@ import { openDb, migrate } from "../server/db.js";
 import { createApp } from "../server/app.js";
 import { createMailer } from "../server/lib/mailer.js";
 
-// Starts the API on a random port with a fresh or shared in-memory database.
-export async function startTestServer({ clock, db = openDb(":memory:") } = {}) {
+export async function startTestServer({
+  clock,
+  db = openDb(":memory:"),
+  trackQueries = false,
+} = {}) {
   migrate(db);
 
+  let queryCount = 0;
+
+  // Optional query counter for performance regression tests.
+  const appDb = trackQueries
+    ? new Proxy(db, {
+        get(target, property) {
+          if (property === "prepare") {
+            return (...args) => {
+              queryCount++;
+              return target.prepare(...args);
+            };
+          }
+
+          const value = Reflect.get(target, property);
+
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      })
+    : db;
+
   const app = createApp({
-    db,
+    db: appDb,
     mailer: createMailer(db, { delayMs: 5 }),
     clock,
   });
@@ -38,6 +61,10 @@ export async function startTestServer({ clock, db = openDb(":memory:") } = {}) {
     db,
     request,
     close: () => new Promise((resolve) => server.close(resolve)),
+    resetQueryCount: () => {
+      queryCount = 0;
+    },
+    getQueryCount: () => queryCount,
   };
 }
 
