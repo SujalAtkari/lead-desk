@@ -23,23 +23,33 @@ npm run server    # API on http://localhost:4000
 npm run web       # web app on http://localhost:5173
 ```
 
-Run the tests:
+## Running tests
+
+Run the automated test suite:
 
 ```bash
 npm test
 ```
 
+Build the frontend:
+
+```bash
+npm run build
+```
+
+The regression tests cover the reported issues, including digest date calculation, lead counts, query performance, team access, note migration and duplicate submissions.
+
 ## Using the app
 
 There is no login screen. Pick a user from the "Signed in as" menu at the top; the web app sends that user's id in the `x-user-id` header.
 
-| User | Role | Team |
-|---|---|---|
-| Asha Rao | admin | sales |
-| Ravi Menon | manager | sales |
-| Meera Shah | manager | accounts |
-| Kabir Singh | member | sales |
-| Neha Iyer | member | accounts |
+| User        | Role    | Team     |
+| ----------- | ------- | -------- |
+| Asha Rao    | admin   | sales    |
+| Ravi Menon  | manager | sales    |
+| Meera Shah  | manager | accounts |
+| Kabir Singh | member  | sales    |
+| Neha Iyer   | member  | accounts |
 
 The "Enquiry form" page is the same form that is embedded on client websites.
 
@@ -51,7 +61,7 @@ node -e "const {DatabaseSync}=require('node:sqlite');console.table(new DatabaseS
 
 ## Project layout
 
-```
+```text
 server/
   app.js              routes
   db.js               database connection and migration runner
@@ -69,11 +79,17 @@ test/                 tests (node:test)
 
 Add a new numbered file to `server/migrations/`. The runner records each applied file in `schema_migrations` and never runs it again, so a migration that has already run in production must not be edited.
 
+The additional migrations introduced for the reported issues are:
+
+- `004_backfill_note_content.sql` – restores existing note content from the previous `body` column.
+- `005_unique_submission_id.sql` – adds a unique index for non-null form submission IDs to prevent duplicate submissions.
+
 ## Production
 
-- The API runs on AWS Lambda in the Mumbai region (ap-south-1), so the server clock is in IST.
+- The API runs on AWS Lambda in the Mumbai region (`ap-south-1`).
 - Lambda runs several copies of the API at the same time and routes each request to any of them. Copies that sit idle are frozen and later shut down.
 - The database is a hosted SQLite service. Every query is a network round trip of about 10 ms.
 - A scheduler calls `POST /api/internal/digest` every day at 9:00 AM IST.
 - The enquiry form is embedded on several client websites. Mobile users on slow connections often tap Send more than once.
 - Migrations `001` to `003` have all been applied in production.
+- Daily digest and today's lead count calculations use explicit IST date boundaries rather than relying on the server's local timezone.
