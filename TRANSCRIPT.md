@@ -1,26 +1,16 @@
-# Development Assistance Record
+# AI Conversation Transcript
 
-This document contains references to the development discussions used during the investigation and resolution of the reported issues.
+AI assistance was used during the development of the Lead Desk fixes for debugging, understanding root causes, reviewing implementation approaches, and designing regression tests.
 
-## AI Assistance
+The shared conversation covers discussions related to all six reported issues:
 
-AI assistance was used as a supporting resource during development for:
+1. Daily digest missing late-night leads due to timezone handling.
+2. Leads today counter resetting due to in-memory state on AWS Lambda.
+3. Slow leads list caused by N+1 database queries.
+4. Sales manager accessing leads belonging to another team.
+5. Existing notes showing empty content after migration 003.
+6. Duplicate lead submissions and thank-you emails.
 
-- Discussing possible root causes of reported issues.
-- Reviewing implementation approaches.
-- Identifying edge cases in database queries and migrations.
-- Reviewing regression test scenarios.
-- Clarifying debugging errors.
+**Shared ChatGPT Conversation:**
 
-The application changes, testing and verification were carried out in the project repository.
-
-## Conversation References
-
-Add the original, unedited conversation share links below.
-
-1. **Digest timezone issue:** [Add original conversation share link]
-2. **Lead counter issue:** [Add original conversation share link]
-3. **Lead list performance:** [Add original conversation share link]
-4. **Team access issue:** [Add original conversation share link]
-5. **Notes migration issue:** [Add original conversation share link]
-6. **Duplicate submission issue:** [Add original conversation share link]
+[View conversation covering all six issues](https://chatgpt.com/share/6b2cec22-bd38-83e8-87a1-3e4bd340f4b0)
